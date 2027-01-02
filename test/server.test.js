@@ -59,9 +59,12 @@ test('friend game to checkmate, then rematch swaps colours', async () => {
   const { a, b } = await friends();
   const s = await play(a, b, ['f2f3', 'e7e5', 'g2g4', 'd8h4']);
   assert.deepEqual(s.result, { winner: 'b', reason: 'checkmate' });
+  assert.ok(s.id);
   a.send('rematch');
   b.send('rematch');
-  assert.equal((await a.next(afterMoves(0))).you, 'b');
+  const again = await a.next(afterMoves(0));
+  assert.equal(again.you, 'b');
+  assert.notEqual(again.id, s.id, 'each game has its own id');
   assert.equal((await b.next(afterMoves(0))).you, 'w');
 });
 

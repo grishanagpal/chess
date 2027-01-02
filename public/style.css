@@ -28,6 +28,10 @@ header { display: flex; justify-content: space-between; align-items: center; hei
 #logo svg { width: 36px; display: block; }
 .tools { display: flex; align-items: center; gap: 8px; }
 #online { color: var(--dim); font-size: .9rem; margin-right: 8px; }
+#stats { display: flex; align-items: center; gap: 5px; min-height: 40px; padding: 6px 14px; border-radius: 20px; font-variant-numeric: tabular-nums; }
+#stats svg { width: 19px; fill: var(--brass); }
+#stats .flame { margin-left: 8px; fill: var(--dim); }
+#stats.hot .flame { fill: #ff8f5c; }
 .icon { width: 44px; min-height: 44px; padding: 10px; display: grid; place-items: center; background: none; }
 .icon svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 #sound .mute, #sound[aria-pressed=false] .wave { display: none; }
@@ -53,9 +57,11 @@ button:active:not(:disabled) { transform: translateY(1px); }
 button:disabled { opacity: .45; cursor: default; }
 button.primary { background: var(--brass); color: var(--ink); font-weight: 700; }
 button.primary:hover:not(:disabled) { background: var(--brass-hi); }
-#findGame { min-height: 56px; font-size: 1.1rem; }
+#findGame, #cpuGame { min-height: 56px; font-size: 1.1rem; }
 button.quiet { background: none; color: var(--dim); min-height: 44px; }
 button.quiet:hover:not(:disabled) { color: var(--text); background: var(--raise); }
+button.link { min-height: 0; padding: 4px 0; background: none !important; color: var(--brass-hi); text-decoration: underline; text-underline-offset: 3px; }
+#alone { color: var(--dim); font-size: .95rem; }
 button.armed { background: #ffd9c8 !important; color: #7a2408 !important; }
 :focus-visible { outline: 3px solid var(--brass-hi); outline-offset: 2px; }
 .row { display: flex; gap: 8px; }
@@ -70,7 +76,7 @@ input:not([type=checkbox], [type=radio]) {
 input::placeholder { color: #86a08e; }
 
 /* The two ways to play */
-.tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.tabs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
 .tabs button {
   display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 12px 6px 14px;
   border-radius: 16px; background: none; box-shadow: inset 0 0 0 1px var(--line); line-height: 1.25;
@@ -172,6 +178,37 @@ body:not([data-screen=play]) .strip { display: none; }
 #overArt { justify-content: center; margin: 0; }
 #overArt svg { width: 84px; height: 84px; }
 
+#over p:empty { display: none; }
+#over #overPoints { color: var(--brass-hi); font-weight: 700; font-size: 1.1rem; }
+
+/* Lessons */
+select { display: block; width: 100%; margin-top: 5px; min-height: 48px; padding: 8px 12px; font: inherit; font-size: 1rem; color: var(--text); background: var(--bg); border: 1px solid var(--line); border-radius: 12px; }
+progress { width: 100%; height: 6px; appearance: none; border: 0; border-radius: 3px; overflow: hidden; background: var(--bg); }
+progress::-webkit-progress-bar { background: var(--bg); }
+progress::-webkit-progress-value { background: var(--brass); }
+progress::-moz-progress-bar { background: var(--brass); }
+#lessonTask { font-weight: 700; }
+#lessonTask:empty { display: none; }
+#lessonNote { min-height: 1.45em; font-weight: 700; color: var(--good); }
+#lessonNote.wrong { color: var(--bad); }
+.sq.star { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='%23ffd24a' stroke='%236b3d00' stroke-width='1.1' stroke-linejoin='round' d='M12 3.500l2.600 5.400 5.900.8-4.300 4.100 1.100 5.900L12 16.800l-5.300 2.900 1.100-5.900L3.500 9.700l5.900-.8z'/%3E%3C/svg%3E"); background-size: 78%; background-position: center; background-repeat: no-repeat; }
+
+/* Record */
+dialog { width: min(420px, calc(100vw - 24px)); padding: 26px; border: 0; border-radius: 20px; background: var(--panel); color: var(--text); box-shadow: 0 0 0 1px var(--line), 0 18px 60px #000a; }
+dialog::backdrop { background: #07100ccc; }
+dialog h3 { margin: 20px 0 6px; font-size: 1rem; }
+dialog p { color: var(--dim); font-size: .92rem; margin-top: 10px; }
+dialog form button { width: 100%; margin-top: 18px; }
+#record { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 16px 0 0; }
+#record div { display: flex; flex-direction: column-reverse; padding: 10px 12px; border-radius: 12px; background: var(--bg); }
+#record dt { color: var(--dim); font-size: .85rem; }
+#record dd { margin: 0; font-size: 1.5rem; font-weight: 700; line-height: 1.2; font-variant-numeric: tabular-nums; }
+dialog table { width: 100%; border-collapse: collapse; }
+dialog th, dialog td { padding: 5px 0; text-align: right; font-variant-numeric: tabular-nums; }
+dialog th:first-child { text-align: left; font-weight: 500; }
+dialog thead th { color: var(--dim); font-size: .85rem; font-weight: 500; }
+dialog tbody tr { border-top: 1px solid var(--line); }
+
 /* Move list */
 #status { font-family: var(--display); font-size: 1.35rem; line-height: 1.2; }
 #drawOffer { display: grid; gap: 10px; padding: 14px; border-radius: 14px; background: var(--raise); }
@@ -195,7 +232,9 @@ body:not([data-screen=play]) .strip { display: none; }
   .brand { font-size: 1.3rem; }
   main, [data-screen=play] main { flex-direction: column; align-items: center; gap: 24px; padding: 0 12px 28px; }
   aside { width: 100%; max-width: 560px; padding: 20px; }
-  body:not([data-screen=play]) aside { order: -1; }
+  body:not([data-screen=play], [data-screen=learn]) aside { order: -1; }
+  #lessonTitle { display: none; } /* the lesson picker already shows it */
+  aside > #learn { gap: 12px; }
   .frame { box-shadow: 0 0 0 6px var(--frame), 0 0 0 7px var(--frame-hi), 0 14px 30px 4px #050d09a0; }
   #top { margin-bottom: 12px; } #bottom { margin-top: 12px; }
   h1 { font-size: 2.1rem; }
@@ -203,4 +242,5 @@ body:not([data-screen=play]) .strip { display: none; }
   #moves { flex: none; height: 170px; }
   #promo button { width: 62px; height: 62px; }
 }
+@media (max-width: 480px) { #online { display: none; } .tools { gap: 2px; } }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }

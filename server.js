@@ -19,6 +19,10 @@ const FILES = {
   '/app.js': file('./public/app.js', 'text/javascript'),
   '/pieces.js': file('./public/pieces.js', 'text/javascript'),
   '/rules.js': file('./public/rules.js', 'text/javascript'),
+  '/points.js': file('./public/points.js', 'text/javascript'),
+  '/lessons.js': file('./public/lessons.js', 'text/javascript'),
+  '/engine.js': file('./public/engine.js', 'text/javascript'),
+  '/engine-worker.js': file('./public/engine-worker.js', 'text/javascript'),
   '/vendor/chess.js': file('./node_modules/chess.js/dist/esm/chess.js', 'text/javascript'),
 };
 
@@ -68,6 +72,7 @@ function seat(room, color, ws, name) {
 function startGame(room) {
   const time = parseTc(room.tc);
   room.game = {
+    id: randomUUID(),
     chess: new Chess(),
     clocks: time && { w: time.base, b: time.base },
     turnStart: Date.now(),
@@ -112,7 +117,7 @@ function broadcast(room) {
   const info = (p) => ({ name: p.name, online: !!p.ws, left: p.left });
   const { w, b } = room.players;
   const msg = {
-    t: 'state', code: room.code, kind: room.kind, tc: room.tc,
+    t: 'state', id: g.id, code: room.code, kind: room.kind, tc: room.tc,
     players: { w: info(w), b: info(b) },
     moves: g.chess.history(), clocks: liveClocks(g),
     result: g.result, drawFrom: g.drawFrom, rematchFrom: g.rematchFrom,

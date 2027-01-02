@@ -1,5 +1,7 @@
 import { Chess, DEFAULT_POSITION } from 'chess.js';
 import { pieceSvg } from './pieces.js';
+import { LESSONS, lessonBoard, lessonMove } from './lessons.js';
+import { POINTS, parseStats, score } from './points.js';
 import { outcome, timeoutOutcome, parseTc, TIME_CONTROLS } from './rules.js';
 
 const $ = (id) => document.getElementById(id);
@@ -12,8 +14,10 @@ const store = {
 };
 
 // ---------- State ----------
-let screen = 'home'; // home | wait | play
-let game = null; // { mode: 'demo' | 'local' | 'net', chess, tc, clocks, clockAt, result, players, ... }
+let screen = 'home'; // home | learn | wait | play
+// { mode: 'demo' | 'learn' | 'local' | 'net', chess, tc, clocks, clockAt, result, players, ... }
+// Against the computer: mode 'local' plus cpu (its level) and you (your colour).
+let game = null;
 let bottom = 'w'; // colour at the bottom of the board
 let viewPly = null; // null = follow the live position
 let selected = null;
@@ -23,7 +27,9 @@ const freshGame = (mode, extra) => ({ mode, chess: new Chess(), tc: 'none', cloc
 const history = () => game.chess.history({ verbose: true });
 const canMove = () => {
   if (game.mode === 'demo' || game.result || viewPly !== null) return false;
-  return game.mode === 'local' || (game.you === game.chess.turn() && ws?.readyState === 1);
+  if (game.mode === 'learn') return !game.locked;
+  if (game.mode === 'local') return !game.cpu || game.you === game.chess.turn();
+  return (game.you === game.chess.turn() && ws?.readyState === 1);
 };
 
 // ---------- Board ----------
@@ -94,8 +100,9 @@ function renderBoard() {
     el.classList.toggle('check', sq === checked);
     el.classList.toggle('to', targets.includes(sq));
     el.classList.toggle('cap', !!p);
+    el.classList.toggle('star', !!game.stars?.includes(sq));
     el.tabIndex = game.mode !== 'demo' && sq === focusSq ? 0 : -1;
-    el.setAttribute('aria-label', sq + (p ? `, ${COLOR[p.color].toLowerCase()} ${PIECE[p.type]}` : '') + (targets.includes(sq) ? ', legal move' : ''));
+    el.setAttribute('aria-label', sq + (p ? `, ${COLOR[p.color].toLowerCase()} ${PIECE[p.type]}` : '') + (game.stars?.includes(sq) ? ', star' : '') + (targets.includes(sq) ? ', legal move' : ''));
   }
   board.classList.toggle('can', canMove());
 }
@@ -115,6 +122,11 @@ function commitMove(from, to, promotion) {
   selected = null;
   $('promo').hidden = true;
   if (!canMove()) return render();
+  if (game.mode === 'learn') playLesson(from, to, promotion);
+  else applyMove(from, to, promotion);
+}
+
+function applyMove(from, to, promotion) {
   const mover = game.chess.turn();
   if (game.clocks) {
     const now = currentClocks();
@@ -125,12 +137,48 @@ function commitMove(from, to, promotion) {
   const move = game.chess.move({ from, to, promotion });
   if (game.mode === 'local') {
     game.result = outcome(game.chess);
-    if ($('autoFlip').checked && !game.result) bottom = game.chess.turn();
+    if ($('autoFlip').checked && !game.cpu && !game.result) bottom = game.chess.turn();
   } else {
     send({ t: 'move', from, to, promotion });
   }
   playMoveSound(move);
   render();
+  askComputer();
+}
+
+// ---------- Computer opponent ----------
+let engine;
+let thinkId = 0; // answers to older questions are ignored
+const stopThinking = () => thinkId++;
+
+function askComputer() {
+  if (!game.cpu || game.result || game.chess.turn() === game.you) return;
+  const id = ++thinkId, asked = performance.now();
+  if (!engine) {
+    engine = new Worker('/engine-worker.js', { type: 'module' });
+    engine.onerror = () => { engine = null; toast('The computer opponent could not load. Check your connection, then undo and try again.'); };
+  }
+  engine.onmessage = ({ data }) => {
+    // A short pause, so quick replies don't feel abrupt.
+    setTimeout(() => {
+      if (data.id !== thinkId) return;
+      viewPly = null;
+      applyMove(data.move.from, data.move.to, data.move.promotion);
+    }, Math.max(0, 600 - (performance.now() - asked)));
+  };
+  const fens = [...history().map((m) => m.before), game.chess.fen()];
+  engine.postMessage({ id, fens, level: game.cpu });
+}
+
+function startCpu(level, color) {
+  startLocal('none');
+  const you = color === 'random' ? 'wb'[Math.floor(Math.random() * 2)] : color;
+  Object.assign(game, { cpu: level, you });
+  game.players[you].name = name().trim() || 'You';
+  game.players[other(you)].name = `Computer (${LEVELS[level].toLowerCase()})`;
+  bottom = you;
+  render();
+  askComputer();
 }
 
 function askPromotion(from, to) {
@@ -220,8 +268,8 @@ board.addEventListener('keydown', (e) => {
 });
 
 document.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape') { $('promo').hidden = true; selected = null; if (screen === 'play') renderBoard(); }
-  if (screen !== 'play' || e.target.matches('input')) return;
+  if (e.key === 'Escape') { $('promo').hidden = true; selected = null; if (game.mode !== 'demo') renderBoard(); }
+  if (screen !== 'play' || $('statsBox').open || e.target.matches('input')) return;
   if (e.key === 'ArrowLeft') browse(-1);
   if (e.key === 'ArrowRight') browse(1);
 });
@@ -297,7 +345,7 @@ function resultText() {
   const { winner, reason } = game.result;
   if (reason === 'aborted') return ['Game aborted', 'It ended before both sides had moved.'];
   if (!winner) return ['Draw', `By ${reason}.`];
-  const title = game.mode === 'net' ? (winner === game.you ? 'You won!' : 'You lost') : `${COLOR[winner]} wins`;
+  const title = game.you ? (winner === game.you ? 'You won!' : 'You lost') : `${COLOR[winner]} wins`;
   return [title, `${COLOR[winner]} won by ${reason}.`];
 }
 
@@ -305,6 +353,7 @@ function statusText() {
   if (game.result) return resultText().join('. ').replace('!.', '!');
   if (viewPly !== null) return 'Viewing an earlier move';
   const turn = game.chess.turn(), check = game.chess.inCheck() ? ' – check!' : '';
+  if (game.cpu) return turn === game.you ? 'Your move' + check : 'Computer is thinking…';
   if (game.mode === 'local') return `${COLOR[turn]} to move${check}`;
   if (ws?.readyState !== 1) return 'Connection lost. Reconnecting…';
   if (!game.players[other(game.you)].online) return 'Opponent disconnected. Waiting…';
@@ -335,18 +384,124 @@ function renderMoves() {
   $('next').disabled = $('last').disabled = viewPly === null;
 }
 
+// ---------- Lessons ----------
+const loadLearned = () => {
+  try { return new Set(JSON.parse(store.get(localStorage, 'learned')) ?? []); } catch { return new Set(); }
+};
+let learned = loadLearned(); // titles of completed lessons
+
+function markLearned(lesson) {
+  learned = loadLearned().add(lesson.title);
+  store.set(localStorage, 'learned', JSON.stringify([...learned]));
+}
+
+function openLesson(index) {
+  stopDemo();
+  const lesson = LESSONS[index], reading = !lesson.task;
+  game = freshGame('learn', { index, chess: lessonBoard(lesson.fen), stars: lesson.stars ?? [], locked: reading, state: reading ? 'done' : 'going', note: '' });
+  if (reading) markLearned(lesson);
+  bottom = 'w';
+  viewPly = selected = null;
+  $('promo').hidden = true;
+  screen = 'learn';
+  render();
+}
+
+function playLesson(from, to, promotion) {
+  const lesson = LESSONS[game.index], result = lessonMove(lesson, game, from, to, promotion);
+  const { move, state, note } = result;
+  Object.assign(game, { chess: result.chess, stars: result.stars, state, note, locked: state !== 'going' });
+  if (state === 'done') { markLearned(lesson); playEndSound(); }
+  else tone(move.captured ? 210 : 320);
+  render();
+  if (state === 'wrong') {
+    const attempt = game;
+    setTimeout(() => { // leave the mistake visible for a moment, then put the pieces back
+      if (game !== attempt) return;
+      Object.assign(game, { chess: lessonBoard(lesson.fen), stars: lesson.stars ?? [], locked: false });
+      render();
+    }, 1600);
+  }
+}
+
+function renderLesson() {
+  const { index, state, note } = game, lesson = LESSONS[index], last = index === LESSONS.length - 1;
+  $('lessonCount').textContent = `Lesson ${index + 1} of ${LESSONS.length}`;
+  $('lessonPick').replaceChildren(...LESSONS.map((l, i) => new Option((learned.has(l.title) ? '✓ ' : '') + l.title, i, false, i === index)));
+  $('lessonBar').max = LESSONS.length;
+  $('lessonBar').value = LESSONS.filter((l) => learned.has(l.title)).length;
+  $('lessonTitle').textContent = lesson.title;
+  $('lessonText').textContent = lesson.text;
+  $('lessonTask').textContent = lesson.task ?? '';
+  $('lessonNote').textContent = last && state === 'done' ? note + ' You know the rules. Time for a real game.' : note;
+  $('lessonNote').classList.toggle('wrong', state !== 'done');
+  $('lessonBack').disabled = index === 0;
+  $('lessonReset').hidden = !lesson.task;
+  $('lessonNext').textContent = last ? 'Play a game' : state === 'done' ? 'Next' : 'Skip';
+  $('lessonNext').classList.toggle('primary', state === 'done');
+}
+
+$('learnRules').onclick = () => {
+  const next = LESSONS.findIndex((l) => !learned.has(l.title)); // carry on where they left off
+  openLesson(Math.max(0, next));
+};
+$('lessonPick').onchange = (e) => openLesson(Number(e.target.value));
+$('lessonBack').onclick = () => openLesson(game.index - 1);
+$('lessonReset').onclick = () => openLesson(game.index);
+$('lessonNext').onclick = () => (game.index < LESSONS.length - 1 ? openLesson(game.index + 1) : startCpu('easy', 'w'));
+$('lessonExit').onclick = () => goHome();
+
+// ---------- Points and streak ----------
+const loadStats = () => parseStats(store.get(localStorage, 'stats'));
+
+function renderStats() {
+  const s = loadStats();
+  $('points').textContent = s.points;
+  $('streak').textContent = s.streak;
+  $('stats').classList.toggle('hot', s.streak > 1);
+  $('stats').setAttribute('aria-label', `${s.points} points, winning streak ${s.streak}. Show your record`);
+  const cells = [['Points', s.points], ['Streak', s.streak], ['Best streak', s.best], ['Won', s.wins], ['Drawn', s.draws], ['Lost', s.losses]];
+  $('record').innerHTML = cells.map(([label, n]) => `<div><dt>${label}</dt><dd>${n}</dd></div>`).join('');
+}
+
+/** Counts a finished game once. Shared-screen games have no "you", so they don't count. */
+function settle() {
+  const { result, you } = game;
+  if (!result || !you || game.settled) return;
+  game.settled = true;
+  if (result.reason === 'aborted' || (game.cpu && game.chess.history().length < 2)) return;
+  const { stats, message } = score(loadStats(), {
+    kind: game.cpu ?? game.kind,
+    outcome: !result.winner ? 'draw' : result.winner === you ? 'win' : 'loss',
+    practice: !!game.undone,
+    id: game.id ? game.id + you : null,
+  });
+  store.set(localStorage, 'stats', JSON.stringify(stats));
+  game.award = message;
+  renderStats();
+}
+
+const OPPONENTS = { online: 'Online player', friend: 'Friend, by link', hard: 'Computer, hard', medium: 'Computer, medium', easy: 'Computer, easy' };
+$('pointsTable').innerHTML = Object.entries(OPPONENTS).map(([kind, label]) =>
+  `<tr><th scope="row">${label}</th><td>${POINTS[kind][0]}</td><td>${POINTS[kind][1]}</td></tr>`).join('');
+$('stats').onclick = () => $('statsBox').showModal();
+window.addEventListener('storage', renderStats); // another tab finished a game
+
 function render() {
+  settle();
   document.body.dataset.screen = screen;
-  for (const id of ['home', 'wait', 'play']) $(id).hidden = screen !== id;
+  for (const id of ['home', 'learn', 'wait', 'play']) $(id).hidden = screen !== id;
   if (!drag?.moved) renderBoard();
+  if (screen === 'learn') renderLesson();
   if (screen !== 'play') { $('over').hidden = true; return; }
   const local = game.mode === 'local', over = !!game.result;
   renderStrips();
   renderClocks();
   renderMoves();
   $('status').textContent = statusText();
-  $('autoFlipWrap').hidden = $('undo').hidden = !local;
-  $('undo').disabled = over || !game.chess.history().length;
+  $('autoFlipWrap').hidden = !local || !!game.cpu;
+  $('undo').hidden = !local;
+  $('undo').disabled = over || game.chess.history().length <= (game.cpu && game.you === 'b' ? 1 : 0);
   $('draw').hidden = local;
   $('draw').disabled = over || game.drawFrom === game.you;
   $('resign').disabled = over;
@@ -355,6 +510,7 @@ function render() {
   $('over').hidden = !over || overDismissed;
   if (over) {
     [$('overTitle').textContent, $('overReason').textContent] = resultText();
+    $('overPoints').textContent = game.award ?? '';
     const { winner } = game.result;
     $('overArt').innerHTML = winner ? pieceSvg(winner, 'k') : pieceSvg('w', 'k') + pieceSvg('b', 'k');
     const btn = $('rematch'), foe = !local && game.players[other(game.you)];
@@ -449,7 +605,10 @@ function connect() {
   };
 }
 
-const showOnline = (m) => ($('online').textContent = m.online === 1 ? 'Only you online' : `${m.online} online`);
+const showOnline = (m) => {
+  $('online').textContent = m.online === 1 ? 'Only you online' : `${m.online} online`;
+  $('alone').hidden = m.online !== 1;
+};
 const incoming = {
   hello(m) { lanOrigin = m.lan; showOnline(m); },
   online: showOnline,
@@ -466,7 +625,8 @@ const incoming = {
     const before = same ? game.chess.history().length : 0, hadResult = same && !!game.result;
     const chess = new Chess();
     for (const san of m.moves) chess.move(san);
-    game = { ...m, mode: 'net', chess, clockAt: performance.now() };
+    const { settled, award } = same ? game : {};
+    game = { ...m, mode: 'net', chess, clockAt: performance.now(), settled, award };
     if (!same) { bottom = m.you; viewPly = null; overDismissed = false; if (!m.moves.length) tone(440, 0, 0.2); }
     if (m.moves.length !== before || (selected && !isOwn(selected))) { selected = null; $('promo').hidden = true; }
     if (same && m.moves.length > before) { viewPly = null; playMoveSound(history().at(-1)); }
@@ -486,6 +646,7 @@ function showWait(title, text, code) {
   $('waitTitle').textContent = title;
   $('waitText').textContent = text;
   $('share').hidden = !code;
+  $('cpuInstead').hidden = !!code;
   if (code) {
     $('shareCode').textContent = code;
     $('shareLink').value = `${lanOrigin ?? location.origin}/?room=${code}`;
@@ -513,6 +674,7 @@ function startDemo() {
 }
 
 function goHome() {
+  stopThinking();
   screen = 'home';
   viewPly = selected = null;
   $('promo').hidden = true;
@@ -521,6 +683,10 @@ function goHome() {
 }
 
 function leaveGame() {
+  if (game.you && !game.result) { // walking out is a resignation, or an abort before both sides have moved
+    game.result = { winner: other(game.you), reason: game.chess.history().length < 2 ? 'aborted' : 'resignation' };
+    settle();
+  }
   if (game.mode === 'net' || screen === 'wait') send({ t: 'leave' });
   intent = null;
   setSession(null);
@@ -529,6 +695,7 @@ function leaveGame() {
 
 function startLocal(tc) {
   stopDemo();
+  stopThinking();
   const time = parseTc(tc);
   game = freshGame('local', {
     tc, clocks: time && { w: time.base, b: time.base }, clockAt: performance.now(),
@@ -550,23 +717,28 @@ const SPEED = { '1+0': 'Bullet', '3+2': 'Blitz', '5+0': 'Blitz', '10+0': 'Rapid'
 const tcOptions = TIME_CONTROLS.map((tc) => [tc, `${tc === 'none' ? 'No clock' : tc.replace(/\+0$/, ' min').replace('+', ' + ')}<small>${SPEED[tc]}</small>`]);
 const onlineTc = chips('tcOnline', tcOptions.filter(([v]) => v !== 'none'), '10+0');
 const friendTc = chips('tcFriend', tcOptions, '10+0');
-const friendColor = chips('colors', [['random', 'Random'], ['w', 'White'], ['b', 'Black']], 'random');
+const COLORS = [['random', 'Random'], ['w', 'White'], ['b', 'Black']];
+const friendColor = chips('colors', COLORS, 'random');
+const LEVELS = { easy: 'Easy', medium: 'Medium', hard: 'Hard' };
+const cpuLevel = chips('levels', Object.entries(LEVELS), 'easy');
+const cpuColor = chips('cpuColors', COLORS, 'random');
 
 $('name').value = store.get(localStorage, 'name') ?? '';
 $('name').oninput = () => store.set(localStorage, 'name', $('name').value);
 const name = () => $('name').value;
 
-function pickTab(friend) {
-  $('tabOnline').setAttribute('aria-selected', !friend);
-  $('tabFriend').setAttribute('aria-selected', friend);
-  $('paneOnline').hidden = friend;
-  $('paneFriend').hidden = !friend;
+function pickTab(picked) {
+  for (const tab of ['Online', 'Friend', 'Cpu']) {
+    $('tab' + tab).setAttribute('aria-selected', tab === picked);
+    $('pane' + tab).hidden = tab !== picked;
+  }
 }
-$('tabOnline').onclick = () => pickTab(false);
-$('tabFriend').onclick = () => pickTab(true);
+for (const tab of ['Online', 'Friend', 'Cpu']) $('tab' + tab).onclick = () => pickTab(tab);
+$('goCpu').onclick = () => pickTab('Cpu');
 
 $('findGame').onclick = () => request({ t: 'queue', tc: onlineTc(), name: name() });
 $('createGame').onclick = () => request({ t: 'create', tc: friendTc(), color: friendColor(), name: name() });
+$('cpuGame').onclick = () => startCpu(cpuLevel(), cpuColor());
 $('localGame').onclick = () => startLocal(friendTc());
 $('joinForm').onsubmit = (e) => {
   e.preventDefault();
@@ -586,6 +758,7 @@ $('acceptInvite').onclick = () => { request({ t: 'join', code: invited, name: na
 $('dismissInvite').onclick = () => showInvite(false);
 
 $('cancel').onclick = leaveGame;
+$('cpuInstead').onclick = () => { leaveGame(); pickTab('Cpu'); }; // leaves the queue, then offers the levels
 $('copy').onclick = async () => {
   const input = $('shareLink');
   try {
@@ -611,7 +784,8 @@ function confirmPress(btn, needed, question, act) {
 confirmPress($('resign'), () => true, 'Sure?', () => {
   if (game.mode === 'net') return send({ t: 'resign' });
   game.clocks = currentClocks();
-  game.result = { winner: other(game.chess.turn()), reason: 'resignation' };
+  stopThinking();
+  game.result = { winner: other(game.cpu ? game.you : game.chess.turn()), reason: 'resignation' };
   playEndSound();
   render();
 });
@@ -620,6 +794,7 @@ $('newGame').onclick = leaveGame;
 $('review').onclick = () => { overDismissed = true; render(); };
 $('rematch').onclick = () => {
   if (game.mode === 'net') send({ t: 'rematch' });
+  else if (game.cpu) startCpu(game.cpu, other(game.you));
   else startLocal(game.tc);
 };
 $('draw').onclick = () => send({ t: 'draw' });
@@ -628,8 +803,11 @@ $('declineDraw').onclick = () => send({ t: 'declineDraw' });
 $('flip').onclick = () => { bottom = other(bottom); render(); };
 $('undo').onclick = () => {
   if (game.clocks) { game.clocks = currentClocks(); game.clockAt = performance.now(); }
+  stopThinking();
+  game.undone = true;
   game.chess.undo();
-  if ($('autoFlip').checked) bottom = game.chess.turn();
+  if (game.cpu && game.chess.turn() !== game.you) game.chess.undo(); // take back its reply as well
+  if ($('autoFlip').checked && !game.cpu) bottom = game.chess.turn();
   goTo(Infinity);
 };
 $('first').onclick = () => goTo(0);
@@ -643,7 +821,9 @@ window.addEventListener('beforeunload', (e) => {
 
 $('logo').innerHTML = pieceSvg('w', 'r');
 $('artOnline').innerHTML = $('waitArt').innerHTML = pieceSvg('b', 'n') + pieceSvg('w', 'n');
+$('artCpu').innerHTML = pieceSvg('w', 'q');
 $('artFriend').innerHTML = pieceSvg('w', 'p') + pieceSvg('b', 'p');
 renderSound();
+renderStats();
 goHome();
 connect();

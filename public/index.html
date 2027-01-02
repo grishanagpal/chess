@@ -26,6 +26,10 @@
     <span class="brand"><span id="logo"></span>Rookery</span>
     <span class="tools">
       <span id="online"></span>
+      <button id="stats" title="Points and winning streak">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.500l2.900 6.100 6.600.8-4.900 4.600 1.300 6.600L12 17.300l-5.900 3.300 1.300-6.600L2.500 9.400l6.600-.8z"/></svg><span id="points"></span>
+        <svg class="flame" viewBox="0 0 24 24" aria-hidden="true"><path d="M12.500 1.500c.8 4.300 6.500 6.800 6.500 13a7 7 0 0 1-14 0c0-3 1.500-5 3-6.500.2 1.700.9 2.800 2 3.300-.3-3.800.5-7.300 2.500-9.800z"/></svg><span id="streak"></span>
+      </button>
       <button id="boardStyle" class="icon"><span class="swatch"></span></button>
       <button id="sound" class="icon" aria-pressed="true" aria-label="Sound" title="Sound"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.500v5h3.500L12 18.500v-13L7.500 9.500z"/><path class="wave" d="M15.500 9a4.500 4.500 0 0 1 0 6M18 6.500a8 8 0 0 1 0 11"/><path class="mute" d="M16 9.500l5 5M21 9.500l-5 5"/></svg></button>
     </span>
@@ -41,6 +45,7 @@
           <div id="overArt" class="duo"></div>
           <h2 id="overTitle"></h2>
           <p id="overReason"></p>
+          <p id="overPoints"></p>
           <button id="rematch" class="primary"></button>
           <button id="newGame">New game</button>
           <button id="review" class="quiet">Look at the board</button>
@@ -62,13 +67,21 @@
 
         <div id="menu">
           <div class="tabs" role="tablist">
-            <button role="tab" id="tabOnline" aria-controls="paneOnline" aria-selected="true"><span class="duo face" id="artOnline"></span>Play online<small>Get matched now</small></button>
-            <button role="tab" id="tabFriend" aria-controls="paneFriend" aria-selected="false"><span class="duo" id="artFriend"></span>Play with a friend<small>Link or same screen</small></button>
+            <button role="tab" id="tabOnline" aria-controls="paneOnline" aria-selected="true"><span class="duo face" id="artOnline"></span>Online<small>Get matched</small></button>
+            <button role="tab" id="tabFriend" aria-controls="paneFriend" aria-selected="false"><span class="duo" id="artFriend"></span>Friend<small>Link or screen</small></button>
+            <button role="tab" id="tabCpu" aria-controls="paneCpu" aria-selected="false"><span class="duo" id="artCpu"></span>Computer<small>Any time</small></button>
           </div>
 
           <div id="paneOnline" role="tabpanel" aria-labelledby="tabOnline">
             <fieldset><legend>Minutes per side</legend><div class="chips" id="tcOnline"></div></fieldset>
             <button id="findGame" class="primary">Find an opponent</button>
+            <p id="alone" hidden>Nobody else is here right now. <button id="goCpu" class="link">Play the computer</button></p>
+          </div>
+
+          <div id="paneCpu" role="tabpanel" aria-labelledby="tabCpu" hidden>
+            <fieldset><legend>Level</legend><div class="chips" id="levels"></div></fieldset>
+            <fieldset><legend>You play</legend><div class="chips" id="cpuColors"></div></fieldset>
+            <button id="cpuGame" class="primary">Play the computer</button>
           </div>
 
           <div id="paneFriend" role="tabpanel" aria-labelledby="tabFriend" hidden>
@@ -84,6 +97,22 @@
             </form>
           </div>
         </div>
+        <button id="learnRules" class="quiet">New to chess? Learn the rules</button>
+      </section>
+
+      <section id="learn" hidden>
+        <label class="field"><span id="lessonCount"></span> <select id="lessonPick"></select></label>
+        <progress id="lessonBar" aria-label="Lessons completed"></progress>
+        <h2 id="lessonTitle"></h2>
+        <p id="lessonText"></p>
+        <p id="lessonTask"></p>
+        <p id="lessonNote" role="status"></p>
+        <div class="row">
+          <button id="lessonBack">Back</button>
+          <button id="lessonReset">Start over</button>
+          <button id="lessonNext"></button>
+        </div>
+        <button id="lessonExit" class="quiet">Leave lessons</button>
       </section>
 
       <section id="wait" hidden>
@@ -95,6 +124,7 @@
           <label class="field">Invite link <input id="shareLink" readonly></label>
           <button id="copy" class="primary">Copy link</button>
         </div>
+        <button id="cpuInstead">Play the computer instead</button>
         <button id="cancel">Cancel</button>
       </section>
 
@@ -122,6 +152,15 @@
       </section>
     </aside>
   </main>
+  <dialog id="statsBox" aria-labelledby="statsTitle">
+    <h2 id="statsTitle">Your record</h2>
+    <dl id="record"></dl>
+    <h3>How points work</h3>
+    <table><thead><tr><th scope="col">Opponent</th><th scope="col">Win</th><th scope="col">Draw</th></tr></thead><tbody id="pointsTable"></tbody></table>
+    <p>Each win in a row adds 2 more points, up to 10 extra. A draw keeps your streak. Losing, resigning or leaving ends it.</p>
+    <p>Games on a shared screen don’t count, and neither do wins after an undo. Your record is saved in this browser only.</p>
+    <form method="dialog"><button class="primary">Close</button></form>
+  </dialog>
   <div id="toast" role="alert" hidden></div>
 </body>
 </html>

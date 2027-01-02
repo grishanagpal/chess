@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "start": "node server.js",
-    "test": "node --test test/server.test.js"
+    "test": "node --test test/server.test.js test/engine.test.js test/points.test.js test/lessons.test.js"
   },
   "engines": {
     "node": ">=20"

@@ -283,6 +283,7 @@ function renderStrips() {
   }
   for (const [id, color] of [['top', other(bottom)], ['bottom', bottom]]) {
     const strip = $(id), player = game.players[color];
+    strip.querySelector('.face').innerHTML = pieceSvg(color, 'k');
     strip.querySelector('.name').textContent = player.name;
     strip.querySelector('.dot').classList.toggle('off', !player.online);
     const foe = other(color), lead = color === 'w' ? balance : -balance;
@@ -354,6 +355,8 @@ function render() {
   $('over').hidden = !over || overDismissed;
   if (over) {
     [$('overTitle').textContent, $('overReason').textContent] = resultText();
+    const { winner } = game.result;
+    $('overArt').innerHTML = winner ? pieceSvg(winner, 'k') : pieceSvg('w', 'k') + pieceSvg('b', 'k');
     const btn = $('rematch'), foe = !local && game.players[other(game.you)];
     btn.disabled = !local && (foe.left || game.rematchFrom === game.you);
     btn.textContent = local ? 'Play again'
@@ -395,11 +398,25 @@ function playMoveSound(move) {
   if (move.captured) tone(140, 0.05);
   if (game.chess.inCheck()) tone(740, 0.08, 0.18, 0.15, 'sine');
 }
-function renderSound() {
-  $('sound').textContent = soundOn ? 'Sound on' : 'Sound off';
-  $('sound').setAttribute('aria-pressed', soundOn);
-}
+const renderSound = () => $('sound').setAttribute('aria-pressed', soundOn);
 $('sound').onclick = () => { soundOn = !soundOn; store.set(localStorage, 'sound', soundOn ? 'on' : 'off'); renderSound(); tone(320); };
+
+// ---------- Board style ----------
+const STYLES = { walnut: 'Walnut', sea: 'Sea glass', slate: 'Slate', cherry: 'Cherry' };
+function setBoardStyle(style) {
+  document.documentElement.dataset.board = style;
+  $('boardStyle').title = `Board style: ${STYLES[style]}`;
+  $('boardStyle').setAttribute('aria-label', `Board style: ${STYLES[style]}. Change`);
+}
+$('boardStyle').onclick = () => {
+  const keys = Object.keys(STYLES);
+  const next = keys[(keys.indexOf(document.documentElement.dataset.board) + 1) % keys.length];
+  store.set(localStorage, 'board', next);
+  setBoardStyle(next);
+  toast(`${STYLES[next]} board`);
+};
+const savedStyle = store.get(localStorage, 'board');
+setBoardStyle(Object.hasOwn(STYLES, savedStyle ?? '') ? savedStyle : 'walnut');
 
 // ---------- Network ----------
 let ws, retry = 0, replaced = false;
@@ -529,7 +546,8 @@ function chips(id, options, initial) {
     `<label><input type="radio" name="${id}" value="${v}" ${v === initial ? 'checked' : ''}><span>${label}</span></label>`).join('');
   return () => $(id).querySelector(':checked').value;
 }
-const tcOptions = TIME_CONTROLS.map((tc) => [tc, tc === 'none' ? 'No clock' : tc.replace(/\+0$/, ' min').replace('+', ' + ')]);
+const SPEED = { '1+0': 'Bullet', '3+2': 'Blitz', '5+0': 'Blitz', '10+0': 'Rapid', '15+10': 'Rapid', none: 'Take your time' };
+const tcOptions = TIME_CONTROLS.map((tc) => [tc, `${tc === 'none' ? 'No clock' : tc.replace(/\+0$/, ' min').replace('+', ' + ')}<small>${SPEED[tc]}</small>`]);
 const onlineTc = chips('tcOnline', tcOptions.filter(([v]) => v !== 'none'), '10+0');
 const friendTc = chips('tcFriend', tcOptions, '10+0');
 const friendColor = chips('colors', [['random', 'Random'], ['w', 'White'], ['b', 'Black']], 'random');
@@ -624,6 +642,8 @@ window.addEventListener('beforeunload', (e) => {
 });
 
 $('logo').innerHTML = pieceSvg('w', 'r');
+$('artOnline').innerHTML = $('waitArt').innerHTML = pieceSvg('b', 'n') + pieceSvg('w', 'n');
+$('artFriend').innerHTML = pieceSvg('w', 'p') + pieceSvg('b', 'p');
 renderSound();
 goHome();
 connect();
